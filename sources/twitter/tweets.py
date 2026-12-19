@@ -22,6 +22,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -89,7 +90,19 @@ _INTERESTING_TOKENS = re.compile(
     re.IGNORECASE,
 )
 
-_API_BASE = "https://api.twitterapi.io"
+_API_BASES = {"twitterapi.io": "https://api.twitterapi.io", "blipbird": "https://api.blipbird.com"}
+
+
+def timeline_credentials(config: dict, env: Mapping[str, str]) -> tuple[str, str]:
+    """Never reuse a personality's old API key on another service."""
+    provider = env.get("TWITTER_TIMELINE_PROVIDER", "twitterapi.io").strip().lower()
+    if provider == "blipbird":
+        return provider, env.get("BLIPBIRD_API_KEY", "").strip()
+    if provider != "twitterapi.io":
+        raise ValueError("TWITTER_TIMELINE_PROVIDER must be twitterapi.io or blipbird")
+    return provider, str(config.get("api_key") or env.get("TWITTERAPIIO_API_KEY") or "")
+
+
 # `/twitter/tweets` rejects more than 50 ids per call (HTTP 400).
 _HYDRATE_CHUNK = 50
 
@@ -1043,7 +1056,9 @@ class Tweets:
         max_parents: int = 5000,
         min_interval: float = 0.34,
         user_id: str | None = None,
+        provider: str = "twitterapi.io",
     ):
+        self._api_base = _API_BASES[provider]
         self.username = username
         self.api_key = api_key
         self.data_dir = data_dir
@@ -1054,7 +1069,7 @@ class Tweets:
 
         self._session = requests.Session()
         self._session.headers["X-API-Key"] = self.api_key
-        if user_id:
+        if user_id and provider == "twitterapi.io":
             self._session.headers["X-User-Id"] = user_id
 
         self._min_interval = min_interval
@@ -1112,11 +1127,11 @@ class Tweets:
 
     def _get(self, path: str, *, retries: int = 2, **params) -> dict:
         """Issue a GET request with pacing and automatic 429/network retry."""
-        url = f"{_API_BASE}{path}"
+        url = f"{self._api_base}{path}"
         for attempt in range(retries + 1):
             self._pace()
             try:
-                r = self._session.get(url, params=params, timeout=30)
+                r = self._session.get(url, params=params, timeout=30, allow_redirects=False)
             except requests.exceptions.RequestException as exc:
                 if attempt < retries:
                     time.sleep(self._min_interval * (attempt + 2))
@@ -1125,10 +1140,17 @@ class Tweets:
             if r.status_code == 429 and attempt < retries:
                 time.sleep(self._min_interval * (attempt + 2))
                 continue
+            if r.status_code == 410 and self._api_base == _API_BASES["twitterapi.io"]:
+                raise RuntimeError(
+                    "TwitterAPI.io shut down (410). Set TWITTER_TIMELINE_PROVIDER=blipbird and BLIPBIRD_API_KEY."
+                )
             if r.status_code != 200:
-                raise RuntimeError(f"{r.status_code} {url} → {r.text[:300]}")
+                raise RuntimeError(f"{r.status_code} {url}")
             try:
-                return r.json()
+                payload = r.json()
+                if not isinstance(payload, dict) or payload.get("status") == "error":
+                    raise RuntimeError(f"Twitter read failed on {path}")
+                return payload
             except ValueError as exc:
                 raise RuntimeError(f"non-JSON from {url}: {exc}") from exc
         raise RuntimeError(f"429 after {retries} retries: {url}")

@@ -247,3 +247,9 @@ Free to use, free to read. The whole site runs on a single <a href="https://www.
   license = {PolyForm-Noncommercial-1.0.0}
 }
 ```
+
+### X timeline collection
+
+[TwitterAPI.io discontinued its API](https://twitterapi.io/). To restore timeline and thread-root reads in the main pipeline, set `TWITTER_TIMELINE_PROVIDER=blipbird` and `BLIPBIRD_API_KEY` on the server. This selection applies to all personalities using the API pipeline. It ignores legacy keys and omits the internal user ID. Live reads can incur provider charges. The existing per-item credit checks still apply.
+
+The `--twikit` path, cookie-based imports and standalone backfill scripts are unchanged.
