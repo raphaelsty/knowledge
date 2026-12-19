@@ -400,7 +400,6 @@ def run_pipeline(
     zotero_library_id = os.environ.get("ZOTERO_LIBRARY_ID")
     zotero_api_key = os.environ.get("ZOTERO_API_KEY")
     huggingface_token = os.environ.get("HUGGINGFACE_TOKEN")
-    twitterapiio_api_key = os.environ.get("TWITTERAPIIO_API_KEY")
 
     # =========================================================================
     # Social counts — lazy backfill
@@ -683,7 +682,9 @@ def run_pipeline(
     if has_twitter:
         tw_cfg = twitter_config if isinstance(twitter_config, dict) else {}
         tw_username = tw_cfg.get("username", "")
-        tw_api_key = tw_cfg.get("api_key") or twitterapiio_api_key
+        from sources.twitter.tweets import timeline_credentials
+
+        tw_provider, tw_api_key = timeline_credentials(tw_cfg, os.environ)
         tw_include_tweets = bool(tw_cfg.get("include_tweets", True))
         tw_include_replies = bool(tw_cfg.get("include_replies", True))
         tw_filter_replies = bool(tw_cfg.get("filter_replies", False))
@@ -706,6 +707,7 @@ def run_pipeline(
                     twitter_fetcher = twitter.Tweets(
                         username=tw_username,
                         api_key=tw_api_key,
+                        provider=tw_provider,
                         include_tweets=tw_include_tweets,
                         include_replies=tw_include_replies,
                         filter_replies=tw_filter_replies,
